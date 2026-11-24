@@ -3,7 +3,7 @@ name = "rwalker"
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-only"
-description = "A launcher for elephant, on vkui (Vulkan + native Wayland)"
+description = "A launcher for relephant (or elephant), on vkui (Vulkan + native Wayland)"
 
 [[bin]]
 name = "rwalker"

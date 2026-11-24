@@ -1,4 +1,4 @@
-//! rwalker: a launcher for the elephant data provider, on vkui.
+//! rwalker: a launcher for the relephant (or elephant) data provider, on vkui.
 //!
 //! `rwalker --service` runs the resident service; `rwalker` then asks it to
 //! open or close the launcher (or to run a dmenu choice) over its socket.

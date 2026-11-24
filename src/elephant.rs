@@ -1,7 +1,9 @@
-//! The connection to elephant: a main socket for queries, activations and
-//! provider state, one subscribed to `menus` events and, if elephant has
-//! the provider, one subscribed to `bluetooth` events. Each is read by its
-//! own thread; what arrives is passed to the UI thread as [`Msg`]s.
+//! The connection to the data provider service, relephant or the Go
+//! elephant it rewrites (same protocol): a main socket for queries,
+//! activations and provider state, one subscribed to `menus` events and, if
+//! the service has the provider, one subscribed to `bluetooth` events. Each
+//! is read by its own thread; what arrives is passed to the UI thread as
+//! [`Msg`]s.
 
 use crate::proto::{self, Item};
 use std::io::{BufReader, Read, Write};
@@ -13,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 pub enum Msg {
-    /// The socket doesn't exist yet: elephant isn't running (sent once).
+    /// No socket exists yet: the service isn't running (sent once).
     Waiting,
     Connected,
     /// Code 0: a query result.
@@ -35,11 +37,69 @@ pub enum Msg {
     Bluetooth(String),
 }
 
-pub fn socket_path() -> PathBuf {
-    let dir = std::env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
-    dir.join("elephant").join("elephant.sock")
+/// A data provider service rwalker can talk to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Service {
+    /// The binary, and the name of its socket dir and socket.
+    pub name: &'static str,
+}
+
+pub const RELEPHANT: Service = Service { name: "relephant" };
+pub const ELEPHANT: Service = Service { name: "elephant" };
+/// In order of preference: relephant, else the Go elephant.
+pub const SERVICES: [Service; 2] = [RELEPHANT, ELEPHANT];
+
+impl Service {
+    /// `$XDG_RUNTIME_DIR/<name>/<name>.sock`.
+    pub fn socket_path(self) -> PathBuf {
+        let dir = std::env::var_os("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        self.socket_in(&dir)
+    }
+
+    fn socket_in(self, runtime_dir: &std::path::Path) -> PathBuf {
+        runtime_dir
+            .join(self.name)
+            .join(format!("{}.sock", self.name))
+    }
+
+    /// Whether the binary is in `PATH`.
+    pub fn installed(self) -> bool {
+        let Some(path) = std::env::var_os("PATH") else {
+            return false;
+        };
+        std::env::split_paths(&path).any(|dir| {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::metadata(dir.join(self.name))
+                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        })
+    }
+
+    fn running(self) -> bool {
+        self.socket_path().exists()
+    }
+}
+
+/// The installed services, in order of preference.
+pub fn installed() -> Vec<Service> {
+    SERVICES.into_iter().filter(|s| s.installed()).collect()
+}
+
+/// Of `candidates`: the first that is running (its socket exists), else the
+/// first one. So a running Go elephant is used even with relephant
+/// installed, and relephant is waited for if neither runs.
+fn choose(candidates: &[Service], running: impl Fn(Service) -> bool) -> Option<Service> {
+    candidates
+        .iter()
+        .copied()
+        .find(|&s| running(s))
+        .or(candidates.first().copied())
+}
+
+/// The service to use now: see [`choose`].
+pub fn detect() -> Option<Service> {
+    choose(&installed(), Service::running)
 }
 
 /// Sends messages to the UI thread and wakes it.
@@ -105,17 +165,42 @@ impl Elephant {
     }
 
     fn run_connect(&self) {
-        let path = socket_path();
-        println!("connecting to elephant...");
-        let mut told = false;
-        while !path.exists() {
-            if !told {
-                println!("waiting for elephant to start...");
-                self.post.elephant(Msg::Waiting);
-                told = true;
-            }
-            std::thread::sleep(Duration::from_millis(10));
+        let mut candidates = installed();
+        if candidates.is_empty() {
+            candidates = SERVICES.to_vec();
         }
+        let names: Vec<_> = candidates.iter().map(|s| s.name).collect();
+        println!("connecting to {}...", names.join(" or "));
+        let mut told = false;
+        // Whichever socket shows up first, relephant's if both exist; picked
+        // again on every retry, so a service replaced by the other is found.
+        let (main, path) = loop {
+            let Some(service) = candidates.iter().copied().find(|s| s.running()) else {
+                if !told {
+                    println!("waiting for {} to start...", names.join(" or "));
+                    self.post.elephant(Msg::Waiting);
+                    told = true;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+                continue;
+            };
+            let path = service.socket_path();
+            match UnixStream::connect(&path) {
+                Ok(c) => {
+                    if self.debug {
+                        println!("{} socket found: {}", service.name, path.display());
+                    }
+                    break (c, path);
+                }
+                Err(e) => {
+                    println!(
+                        "Failed to connect to {}: {e}. Retrying in 1 second...",
+                        service.name
+                    );
+                    std::thread::sleep(Duration::from_secs(1));
+                }
+            }
+        };
         let connect = |what: &str| loop {
             match UnixStream::connect(&path) {
                 Ok(c) => break c,
@@ -125,10 +210,6 @@ impl Elephant {
                 }
             }
         };
-        let main = connect("");
-        if !told && self.debug {
-            println!("elephant socket found");
-        }
         let menu = connect(" to menu");
         let bluetooth = self
             .bluetooth
@@ -194,7 +275,7 @@ impl Elephant {
             }
             *g += 1;
         }
-        eprintln!("elephant connection lost: {error}");
+        eprintln!("connection to the provider service lost: {error}");
         if let Some(c) = self.conn.lock().unwrap().take() {
             let _ = c.shutdown(std::net::Shutdown::Both);
         }
@@ -272,7 +353,7 @@ impl Elephant {
             }
         };
         if failed {
-            eprintln!("send to elephant failed");
+            eprintln!("send to the provider service failed");
             let g = *self.generation.lock().unwrap();
             self.lost(g, std::io::Error::other("write failed"));
         }
@@ -294,15 +375,20 @@ impl Elephant {
     }
 }
 
-/// `elephant listproviders`: one provider per line (menus as `menus:<name>`).
-/// Anything after a tab on a line is ignored.
+/// `<service> listproviders` for the service to use (see [`detect`]): one
+/// provider per line (menus as `menus:<name>`). Anything after a tab on a
+/// line is ignored.
 pub fn list_providers() -> Vec<String> {
-    match std::process::Command::new("elephant")
+    let Some(service) = detect() else {
+        eprintln!("Neither relephant nor elephant is installed.");
+        return Vec::new();
+    };
+    match std::process::Command::new(service.name)
         .arg("listproviders")
         .stderr(std::process::Stdio::null())
         .output()
     {
-        // One name per line; the Rust elephant adds "\t<source>".
+        // One name per line; relephant adds "\t<pretty name>\t<source>".
         Ok(out) => String::from_utf8_lossy(&out.stdout)
             .lines()
             .filter_map(|l| l.split('\t').next())
@@ -310,20 +396,39 @@ pub fn list_providers() -> Vec<String> {
             .filter(|l| !l.is_empty())
             .collect(),
         Err(e) => {
-            eprintln!("Error running 'elephant' command: {e}. Make sure it is installed.");
+            eprintln!(
+                "Error running '{}' command: {e}. Make sure it is installed.",
+                service.name
+            );
             Vec::new()
         }
     }
 }
 
-/// Whether an `elephant` binary is in PATH.
-pub fn installed() -> bool {
-    let Some(path) = std::env::var_os("PATH") else {
-        return false;
-    };
-    std::env::split_paths(&path).any(|dir| {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::metadata(dir.join("elephant"))
-            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-    })
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn socket_paths() {
+        let dir = std::path::Path::new("/run/user/1000");
+        assert_eq!(
+            RELEPHANT.socket_in(dir),
+            PathBuf::from("/run/user/1000/relephant/relephant.sock")
+        );
+        assert_eq!(
+            ELEPHANT.socket_in(dir),
+            PathBuf::from("/run/user/1000/elephant/elephant.sock")
+        );
+    }
+
+    #[test]
+    fn prefers_running_then_relephant() {
+        let both = [RELEPHANT, ELEPHANT];
+        assert_eq!(choose(&both, |_| false), Some(RELEPHANT));
+        assert_eq!(choose(&both, |_| true), Some(RELEPHANT));
+        assert_eq!(choose(&both, |s| s == ELEPHANT), Some(ELEPHANT));
+        assert_eq!(choose(&[ELEPHANT], |_| false), Some(ELEPHANT));
+        assert_eq!(choose(&[], |_| true), None);
+    }
 }

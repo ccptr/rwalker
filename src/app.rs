@@ -36,7 +36,7 @@ pub enum Msg {
     PlaceholderText(String),
     /// niri focused an empty workspace.
     AutoLaunch,
-    /// `elephant listproviders` finished.
+    /// `relephant listproviders` (or elephant's) finished.
     Providers(Vec<String>),
     /// Show a newer query's results received so far (see `pending`).
     FlushPending(i32),
@@ -124,7 +124,7 @@ pub struct Walker {
     providers: HashSet<String>,
     /// The provider list is known (it can take a while to list).
     providers_ready: bool,
-    /// Connect to elephant once the provider list is known.
+    /// Connect to the service once the provider list is known.
     connect_pending: bool,
     has_elephant: bool,
     elephant: Elephant,
@@ -194,8 +194,8 @@ impl Walker {
         theme_arg: Option<String>,
     ) -> Walker {
         let (cfg, cfg_error) = Config::load();
-        let has_elephant = (!dmenu_only || service) && elephant::installed();
-        // Listing elephant's providers can take seconds: done on a thread,
+        let has_elephant = (!dmenu_only || service) && !elephant::installed().is_empty();
+        // Listing the service's providers can take seconds: done on a thread,
         // the binds are built again when the list arrives.
         let listed = match &cfg.installed_providers {
             Some(list) => Some(list.clone()),
@@ -290,7 +290,7 @@ impl Walker {
         self.initial = Some(args);
     }
 
-    /// The service connects to elephant at once, so the first open has
+    /// The service connects to relephant/elephant at once, so the first open has
     /// results without waiting.
     pub fn connect_early(&mut self) {
         if self.has_elephant {
@@ -505,7 +505,7 @@ impl Walker {
         if !self.is_dmenu() && !self.connected() && self.has_elephant {
             self.connect();
         } else if !self.has_elephant && !self.is_dmenu() {
-            println!("Please install elephant.");
+            println!("Please install relephant (or elephant).");
             std::process::exit(1);
         }
         if !self.provider.is_empty() {
@@ -1120,7 +1120,8 @@ impl Walker {
         }
     }
 
-    /// Elephant isn't there: emergency entries if configured, else a hint.
+    /// relephant/elephant isn't running: emergency entries if configured, else
+    /// a hint.
     fn handle_emergency(&mut self) {
         match self.cfg.emergencies.clone() {
             Some(list) if !self.emergency => {
@@ -2070,7 +2071,13 @@ impl Walker {
             return;
         }
         if self.waiting && !self.emergency {
-            ui.text_in(r, "Waiting for elephant...", TEXT, t.text(), Align::Center);
+            ui.text_in(
+                r,
+                "Waiting for relephant/elephant...",
+                TEXT,
+                t.text(),
+                Align::Center,
+            );
             return;
         }
         if self.shown.is_empty() {

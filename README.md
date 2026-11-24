@@ -1,7 +1,8 @@
 # rwalker
 
-A launcher for the [elephant](https://github.com/abenz1267/elephant) data
-provider, written from scratch after [Walker](https://github.com/abenz1267/walker).
+A launcher for the relephant data provider (the Rust rewrite of
+[elephant](https://github.com/abenz1267/elephant)), or the Go elephant itself,
+written from scratch after [Walker](https://github.com/abenz1267/walker).
 It reads Walker's config file and follows its behaviour, but has its own command
 line, and draws with [vkui](../rlocalsend/crates/gui): Vulkan through `ash`,
 and vkui's own Wayland client for the layer-shell surface.
@@ -13,8 +14,13 @@ cargo test
 
 Runtime needs: a Wayland compositor with `wlr-layer-shell` (Hyprland, niri,
 sway, KDE; elsewhere it opens a normal window), a Vulkan driver, libwayland,
-libxkbcommon and fontconfig. elephant must be in `PATH` (either the Go one or
-the Rust rewrite).
+libxkbcommon and fontconfig. `relephant` or the Go `elephant` must be in
+`PATH`. rwalker uses relephant (`relephant listproviders`,
+`$XDG_RUNTIME_DIR/relephant/relephant.sock`) and falls back to elephant
+(`elephant listproviders`, `$XDG_RUNTIME_DIR/elephant/elephant.sock`) when
+relephant isn't installed. With both installed, the one whose socket exists
+is used (relephant if both run); if neither runs yet, rwalker waits for
+whichever socket appears first.
 
 ## Use
 
@@ -37,8 +43,9 @@ conventions: `--name value` or `--name=value`, `-p value` or `-pvalue`, grouped
 short switches. dmenu-only options without `--dmenu` are an error, and line
 numbers (`--index`, `--current`) count from 0, empty lines included.
 
-`elephant menu <name>` opens a menu in the running service, as with Walker
-(elephant asks through its own subscription, not the command line).
+`relephant menu <name>` (or `elephant menu <name>`) opens a menu in the
+running service, as with Walker (the provider service asks through its own
+subscription, not the command line).
 
 ## Opening instantly
 
@@ -99,9 +106,9 @@ surfaces while hidden instead: no GPU memory then, but each open takes about
   options. The binary, socket, window title, app id and layer namespace are
   `rwalker`.
 * **`release_gpu_when_hidden`** (new): see above.
-* **`elephant listproviders`** runs in the background, so a slow elephant
-  doesn't delay the window. Lines may have a tab-separated suffix (the Rust
-  elephant prints `name<TAB>source`).
+* **`relephant listproviders`** (or `elephant listproviders`) runs in the
+  background, so a slow service doesn't delay the window. Lines may have a
+  tab-separated suffix (relephant prints `name<TAB>pretty name<TAB>source`).
 
 ## Measurements
 
@@ -124,8 +131,8 @@ hidden, and opening takes 28–30 ms. The binary is 3.2 MB.
 ```
 src/main.rs      entry: service, client or standalone
 src/app.rs       the launcher: Walker's logic and the drawing
-src/elephant.rs  elephant connections (main, menus, bluetooth)
-src/proto.rs     elephant's protobuf messages, encoded by hand
+src/elephant.rs  relephant/elephant connections (main, menus, bluetooth)
+src/proto.rs     the elephant protocol's protobuf messages, encoded by hand
 src/config.rs    config loading and merging
 src/keys.rs      keybinds and hints
 src/icons.rs     icon themes (GTK's icon-theme.cache), MIME icons, decoding
