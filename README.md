@@ -12,6 +12,10 @@ cargo build --release          # target/release/rwalker
 cargo test
 ```
 
+Building needs the [rlocalsend](../rlocalsend) checkout next to this one, for
+vkui. Arch Linux: `cd packaging/arch && makepkg -si` packages the committed
+HEAD, with rlocalsend from the sibling checkout at a pinned commit.
+
 Runtime needs: a Wayland compositor with `wlr-layer-shell` (Hyprland, niri,
 sway, KDE; elsewhere it opens a normal window), a Vulkan driver, libwayland,
 libxkbcommon and fontconfig. `relephant` or the Go `elephant` must be in
