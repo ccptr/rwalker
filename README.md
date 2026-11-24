@@ -45,11 +45,12 @@ numbers (`--index`, `--current`) count from 0, empty lines included.
 The service keeps everything needed to show the launcher while it's hidden:
 the Vulkan device, the swapchain and the surfaces, which are *parked* rather
 than destroyed (the layer surface's role is dropped, so the compositor shows
-nothing). It also prepares them at startup, and after each close it fetches the
-results a plain open will show and loads their icons. Opening then draws the
-complete first frame into the parked surface at once and gives it back its layer
-role; the compositor maps it with the next configure. Fresh results are queried
-too and swapped in as a whole if they differ.
+nothing). It prepares them at startup, at the output's scale (the compositor
+tells it before anything is shown), and after each close it fetches the results
+a plain open will show and loads their icons at that scale. Opening gives the
+surface back its layer role; when the compositor's configure arrives, the
+complete first frame is drawn and the window mapped with it. Fresh results are
+queried too and swapped in as a whole if they differ.
 
 `release_gpu_when_hidden = true` (default `false`) frees the device and
 surfaces while hidden instead: no GPU memory then, but each open takes about
@@ -57,10 +58,13 @@ surfaces while hidden instead: no GPU memory then, but each open takes about
 
 ## What's the same
 
-* **Config:** `~/.config/walker/config.toml`, merged over the same defaults
+* **Config:** Walker's format, read from `~/.config/rwalker/config.toml`
+  (copy `~/.config/walker/config.toml` there to keep yours; themes go in
+  `~/.config/rwalker/themes/`). It is merged over the same defaults
   (`resources/config.toml`, Walker's own) with Walker's rules: prefixes merge
-  by provider, actions by name, `unset = true` removes one. `WALKER_<SETTING>`
-  overrides a top-level setting.
+  by provider, actions by name, `unset = true` removes one.
+  `RWALKER_<SETTING>` overrides a top-level setting (`RWALKER_THEME=dark`), and
+  `RWALKER_ICON_THEME` picks the icon theme.
 * **Keybinds:** GDK key names (`"ctrl shift d"`, `"Page_Down"`), the per-provider
   action tables, `fallback`, provider-level actions from elephant, after-actions
   (`Close`, `KeepOpen`, `AsyncReload`, …), quick activation (F1–F4), the actions
@@ -102,16 +106,18 @@ surfaces while hidden instead: no GPU memory then, but each open takes about
 ## Measurements
 
 Intel HD 620, Mesa, release build, the service with the default config, in a
-headless sway; times are from the request reaching the service:
+headless sway; times are from the request reaching the service to the first
+frame presented (the compositor's configure round trip included):
 
-| | |
-|---|---|
-| Open to complete first frame | 0.5–0.9 ms (2.3 ms for the first open: icon upload) |
-| Open to mapped (compositor round trip included) | about 1 ms |
-| `rwalker` started to window mapped | about 2.5 ms |
-| Memory, shown or hidden | 22 MB RSS, 34–36 MB GPU memory |
-| With `release_gpu_when_hidden = true` | hidden 12.7 MB RSS and no GPU memory; opening takes 28 ms |
-| Binary | 3.2 MB |
+| | scale 1 | scale 1.5 | scale 2 |
+|---|---|---|---|
+| Open | 0.5–0.9 ms | 0.7–1.1 ms | 0.8–1.2 ms |
+| First open after starting the service (glyphs rasterized, atlas uploaded) | 2.3 ms | 2.8 ms | 3 ms |
+
+`rwalker` started to the window mapped: about 2.5 ms, mostly starting the
+process. Memory, shown or hidden: 22 MB RSS and 34–36 MB of GPU memory at scale 1.
+With `release_gpu_when_hidden = true`: 12.7 MB RSS and no GPU memory while
+hidden, and opening takes 28–30 ms. The binary is 3.2 MB.
 
 ## Layout
 

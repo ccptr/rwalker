@@ -320,7 +320,7 @@ fn icon_bases() -> Vec<PathBuf> {
 
 /// The icon theme the desktop uses (GTK settings, then gsettings).
 fn theme_name() -> String {
-    if let Ok(t) = std::env::var("WALKER_ICON_THEME") {
+    if let Ok(t) = std::env::var("RWALKER_ICON_THEME") {
         return t;
     }
     let ini = |p: PathBuf| -> Option<String> {

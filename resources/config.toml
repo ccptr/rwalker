@@ -1,7 +1,7 @@
 force_keyboard_focus = false       # forces keyboard forcus to stay in Walker
-close_when_open = true             # close walker when invoking while already opened
-click_to_close = true              # closes walker if clicking outside of the main content area
-as_window = false                  # launch walker as a regular window instead of layer shell application
+close_when_open = true             # close the launcher when invoking while already opened
+click_to_close = true              # closes the launcher if clicking outside of the main content area
+as_window = false                  # open the launcher as a regular window instead of a layer shell surface
 single_click_activation = true     # activate items with a single click opposed to a double click
 selection_wrap = false             # wrap list if at bottom or top
 global_argument_delimiter = "#"    # query: firefox#https://benz.dev => part after delimiter will be ignored when querying. this should be the same as in the elephant config
@@ -15,7 +15,7 @@ hide_action_hints = false          # globally hide the action hints
 hide_action_hints_dmenu = true     # hide the actions hints for dmenu
 hide_return_action = false         # hide actions that are bound to Return
 keybind_symbols = true             # render keybind hints with key symbols (e.g. ⌃+⏎) instead of plain text ("ctrl Return")
-resume_last_query = false          # open walker with the last query in place
+resume_last_query = false          # open the launcher with the last query in place
 actions_as_menu = false            # display all possible actions in a submenu
 autoplay_videos = false            # auto-play video previews
 ext_background_effect_blur = false # request the compositor to blur behind the box-wrapper via ext-background-effect-v1 (compositor must support it)
@@ -24,7 +24,7 @@ release_gpu_when_hidden = false    # free the Vulkan device while hidden: saves 
 
 [niri]
 launch_on_empty_workspace = false # automatically open the launcher when an empty workspace receives focus (requires rwalker --service)
-launch_on_startup = false         # launch walker on the initially focused workspace if it is empty
+launch_on_startup = false         # open the launcher on the initially focused workspace if it is empty
 cmd_on_esc = ""                   # shell command to run when pressing Escape after an automatic launch
 
 [shell]

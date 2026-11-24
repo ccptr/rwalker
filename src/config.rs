@@ -1,5 +1,6 @@
-//! Walker's config: `resources/config.toml` (embedded) overlaid with
-//! `$XDG_CONFIG_HOME/walker/config.toml`, with Walker's merge rules:
+//! The config: `resources/config.toml` (embedded, Walker's defaults)
+//! overlaid with `$XDG_CONFIG_HOME/rwalker/config.toml`, with Walker's merge
+//! rules:
 //!
 //! * values override, tables merge key by key;
 //! * `providers.prefixes` merge by provider (a user entry replaces the
@@ -8,8 +9,8 @@
 //!   removes a default action. Order is kept: defaults first, in their
 //!   order, then new user actions.
 //!
-//! Top-level scalar settings can also come from `WALKER_<NAME>` variables
-//! (`WALKER_THEME=foo`).
+//! Top-level scalar settings can also come from `RWALKER_<NAME>` variables
+//! (`RWALKER_THEME=foo`).
 
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -253,7 +254,7 @@ pub fn config_dir() -> PathBuf {
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .unwrap_or_else(|| home().join(".config"))
-        .join("walker")
+        .join("rwalker")
 }
 
 pub fn home() -> PathBuf {
@@ -267,10 +268,10 @@ fn user_config_path() -> Option<PathBuf> {
     if path.exists() {
         return Some(path);
     }
-    // XDG_CONFIG_DIRS, as Walker's xdg lookup does.
+    // Then XDG_CONFIG_DIRS (system-wide).
     let dirs = std::env::var("XDG_CONFIG_DIRS").unwrap_or_else(|_| "/etc/xdg".into());
     dirs.split(':')
-        .map(|d| PathBuf::from(d).join("walker/config.toml"))
+        .map(|d| PathBuf::from(d).join("rwalker/config.toml"))
         .find(|p| p.exists())
 }
 
@@ -368,11 +369,11 @@ fn merge_providers(base: &mut Table, user: Table) {
     }
 }
 
-/// `WALKER_<KEY>` overrides top-level scalar settings.
+/// `RWALKER_<KEY>` overrides top-level scalar settings.
 fn apply_env(base: &mut Table) {
     let keys: Vec<String> = base.keys().cloned().collect();
     for key in keys {
-        let Ok(raw) = std::env::var(format!("WALKER_{}", key.to_uppercase())) else {
+        let Ok(raw) = std::env::var(format!("RWALKER_{}", key.to_uppercase())) else {
             continue;
         };
         let value = match base.get(&key) {

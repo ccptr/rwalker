@@ -1,5 +1,5 @@
 //! The look. The layout is Walker's default theme, drawn directly; a theme
-//! (`~/.config/walker/themes/<name>/style.css`, or under
+//! (`~/.config/rwalker/themes/<name>/style.css`, or under
 //! `additional_theme_location`) supplies its colours through the
 //! `@define-color` names the default theme uses:
 //! `window_bg_color`, `accent_bg_color`, `theme_fg_color`,

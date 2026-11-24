@@ -134,7 +134,7 @@ pub struct Walker {
     loader: Loader,
     images: HashMap<u64, ImageState>,
     decoded: Vec<(u64, Decoded)>,
-    /// The output scale of the last build (for loading icons while hidden).
+    /// The surface's scale (for loading icons while hidden).
     scale: f32,
 
     visible: bool,
@@ -2508,6 +2508,8 @@ impl wl::App for Walker {
     }
 
     fn woken(&mut self, cx: &mut Cx) -> bool {
+        // Known while hidden too (a prepared or parked surface).
+        self.scale = cx.scale();
         let mut any = false;
         while let Ok(msg) = self.rx.try_recv() {
             self.handle(msg, cx);
