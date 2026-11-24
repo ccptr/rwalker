@@ -198,6 +198,8 @@ pub struct Config {
     pub ext_background_effect_blur: bool,
     pub niri: Niri,
     pub blur_corner_radius: i32,
+    /// Not in GTK Walker: free the Vulkan device while hidden.
+    pub release_gpu_when_hidden: bool,
 }
 
 impl Config {

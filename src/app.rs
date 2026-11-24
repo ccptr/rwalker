@@ -575,6 +575,7 @@ impl Walker {
         }
         self.visible = false;
         cx.hide = true;
+        cx.release_gpu = self.cfg.release_gpu_when_hidden;
         self.shown_spec = None;
         self.preview = None;
         self.prefix_provider.clear();
