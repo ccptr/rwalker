@@ -36,6 +36,8 @@ pub enum Msg {
     PlaceholderText(String),
     /// niri focused an empty workspace.
     AutoLaunch,
+    /// `elephant listproviders` finished.
+    Providers(Vec<String>),
 }
 
 // Layout of the default theme, in logical pixels.
@@ -115,6 +117,10 @@ pub struct Walker {
     theme_name: String,
     binds: Binds,
     providers: HashSet<String>,
+    /// The provider list is known (it can take a while to list).
+    providers_ready: bool,
+    /// Connect to elephant once the provider list is known.
+    connect_pending: bool,
     has_elephant: bool,
     elephant: Elephant,
     service: bool,
@@ -179,13 +185,19 @@ impl Walker {
     ) -> Walker {
         let (cfg, cfg_error) = Config::load();
         let has_elephant = (!dmenu_only || service) && elephant::installed();
-        let mut providers: Vec<String> = match &cfg.installed_providers {
-            Some(list) => list.clone(),
-            None if has_elephant => elephant::list_providers(),
-            None => Vec::new(),
+        // Listing elephant's providers can take seconds: done on a thread,
+        // the binds are built again when the list arrives.
+        let listed = match &cfg.installed_providers {
+            Some(list) => Some(list.clone()),
+            None if has_elephant => {
+                let p = post.clone();
+                std::thread::spawn(move || p.send(Msg::Providers(elephant::list_providers())));
+                None
+            }
+            None => Some(Vec::new()),
         };
-        let bluetooth = providers.iter().any(|p| p == "bluetooth");
-        providers.extend(["dmenu", "actionmenu", "emergency"].map(String::from));
+        let providers_ready = listed.is_some();
+        let providers = with_builtin(listed.unwrap_or_default());
         let (binds, bind_errors) = Binds::new(&cfg, &providers);
         for e in &bind_errors {
             eprintln!("{e}");
@@ -199,7 +211,8 @@ impl Walker {
         if error.is_empty() && !bind_errors.is_empty() {
             error = bind_errors.join("\n");
         }
-        let elephant = Elephant::new(post.clone(), bluetooth, cfg.debug);
+        let elephant = Elephant::new(post.clone(), cfg.debug);
+        elephant.set_bluetooth(providers.iter().any(|p| p == "bluetooth"));
         let loader = Loader::start(post.clone());
         let columns = 1;
         Walker {
@@ -207,6 +220,8 @@ impl Walker {
             theme_name,
             binds,
             providers: providers.into_iter().collect(),
+            providers_ready,
+            connect_pending: false,
             has_elephant,
             elephant,
             service,
@@ -265,8 +280,35 @@ impl Walker {
 
     /// The service connects to elephant at once, so the first open has
     /// results without waiting.
-    pub fn connect_early(&self) {
+    pub fn connect_early(&mut self) {
         if self.has_elephant {
+            self.connect();
+        }
+    }
+
+    fn connect(&mut self) {
+        if self.providers_ready {
+            self.elephant.connect();
+        } else {
+            self.connect_pending = true;
+        }
+    }
+
+    fn set_providers(&mut self, list: Vec<String>) {
+        let list = with_builtin(list);
+        let (binds, errors) = Binds::new(&self.cfg, &list);
+        for e in &errors {
+            eprintln!("{e}");
+        }
+        if self.error.is_empty() && !errors.is_empty() {
+            self.error = errors.join("\n");
+        }
+        self.binds = binds;
+        self.elephant
+            .set_bluetooth(list.iter().any(|p| p == "bluetooth"));
+        self.providers = list.into_iter().collect();
+        self.providers_ready = true;
+        if std::mem::take(&mut self.connect_pending) {
             self.elephant.connect();
         }
     }
@@ -443,7 +485,7 @@ impl Walker {
         self.visible = true;
         self.show(cx);
         if !self.is_dmenu() && !self.connected() && self.has_elephant {
-            self.elephant.connect();
+            self.connect();
         } else if !self.has_elephant && !self.is_dmenu() {
             println!("Please install elephant.");
             std::process::exit(1);
@@ -714,6 +756,12 @@ impl Walker {
                 .unwrap_or(&self.cfg.providers.max_results),
             _ => self.cfg.providers.max_results,
         };
+        if self.cfg.debug {
+            println!(
+                "query: {:?} {:?} exact={} max={}",
+                req.providers, req.query, req.exactsearch, req.maxresults
+            );
+        }
         self.elephant.query(&req);
     }
 
@@ -836,6 +884,7 @@ impl Walker {
                 }
             }
             Msg::PlaceholderText(t) => self.input_placeholder = t,
+            Msg::Providers(list) => self.set_providers(list),
             Msg::AutoLaunch => {
                 if !self.visible {
                     self.auto_launched = true;
@@ -848,6 +897,17 @@ impl Walker {
 
     fn elephant_msg(&mut self, m: elephant::Msg, cx: &mut Cx) {
         use elephant::Msg as E;
+        if self.cfg.debug {
+            match &m {
+                E::Item(i) => println!("item: qid={} {} {:?}", i.qid, i.provider, i.text),
+                E::Update(i) => println!("update: {} {:?}", i.identifier, i.text),
+                E::QueryDone => println!("query done"),
+                E::Clear => println!("clear"),
+                E::Activated => println!("activated"),
+                E::ProviderState { actions } => println!("provider state: {actions:?}"),
+                _ => {}
+            }
+        }
         match m {
             E::Waiting => self.handle_emergency(),
             E::Connected => {
@@ -2241,6 +2301,12 @@ impl Walker {
         );
         w
     }
+}
+
+/// The provider list plus Walker's own providers.
+fn with_builtin(mut list: Vec<String>) -> Vec<String> {
+    list.extend(["dmenu", "actionmenu", "emergency"].map(String::from));
+    list
 }
 
 fn icon_source(item: &Item) -> Source {

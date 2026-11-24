@@ -66,21 +66,26 @@ pub struct Elephant {
     connecting: Arc<AtomicBool>,
     /// Bumped on every connection, so listeners of an old one stop.
     generation: Arc<Mutex<u64>>,
-    bluetooth: bool,
+    /// Subscribe to bluetooth events too (elephant has the provider).
+    bluetooth: Arc<AtomicBool>,
     post: Post,
     debug: bool,
 }
 
 impl Elephant {
-    pub fn new(post: Post, bluetooth: bool, debug: bool) -> Elephant {
+    pub fn new(post: Post, debug: bool) -> Elephant {
         Elephant {
             conn: Arc::new(Mutex::new(None)),
             connecting: Arc::new(AtomicBool::new(false)),
             generation: Arc::new(Mutex::new(0)),
-            bluetooth,
+            bluetooth: Arc::new(AtomicBool::new(false)),
             post,
             debug,
         }
+    }
+
+    pub fn set_bluetooth(&self, on: bool) {
+        self.bluetooth.store(on, Ordering::SeqCst);
     }
 
     pub fn is_connected(&self) -> bool {
@@ -125,7 +130,10 @@ impl Elephant {
             println!("elephant socket found");
         }
         let menu = connect(" to menu");
-        let bluetooth = self.bluetooth.then(|| connect(" to bluetooth"));
+        let bluetooth = self
+            .bluetooth
+            .load(Ordering::SeqCst)
+            .then(|| connect(" to bluetooth"));
         let generation = {
             let mut g = self.generation.lock().unwrap();
             *g += 1;
