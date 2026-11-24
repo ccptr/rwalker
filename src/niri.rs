@@ -17,7 +17,7 @@ pub fn watch(cfg: &Niri, service: bool, post: Post) {
         return;
     }
     if !service {
-        eprintln!("niri workspace launch requires walker to run as a service");
+        eprintln!("rwalker: launch_on_empty_workspace needs rwalker --service");
         return;
     }
     let (on_empty, mut on_startup) = (cfg.launch_on_empty_workspace, cfg.launch_on_startup);

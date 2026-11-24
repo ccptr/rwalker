@@ -1,6 +1,5 @@
-//! `walker` talking to the running service, over
-//! `$XDG_RUNTIME_DIR/walker/walker.sock` (the socket GTK Walker opened
-//! too: a connection that sends nothing just opens Walker).
+//! `rwalker` talking to the running service, over
+//! `$XDG_RUNTIME_DIR/rwalker.sock`.
 //!
 //! Request: `u32` argument count, then each argument as `u32` length and
 //! bytes. For dmenu, stdin follows as chunks (`u32` length and bytes), a
@@ -15,7 +14,7 @@ pub fn socket_path() -> PathBuf {
     let dir = std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
-    dir.join("walker").join("walker.sock")
+    dir.join("rwalker.sock")
 }
 
 fn read_u32(r: &mut impl Read) -> io::Result<u32> {
@@ -60,10 +59,9 @@ impl Drop for Reply {
     }
 }
 
-/// A request from a `walker` invocation.
+/// A request from an `rwalker` invocation.
 pub struct Request {
-    /// The arguments; `None` for a bare connection (open with defaults).
-    pub args: Option<Vec<String>>,
+    pub args: Vec<String>,
     pub reply: Reply,
     /// The connection, for reading dmenu input.
     pub stdin: Option<UnixStream>,
@@ -79,7 +77,7 @@ pub fn listen() -> io::Result<UnixListener> {
     if UnixStream::connect(&path).is_ok() {
         return Err(io::Error::new(
             io::ErrorKind::AddrInUse,
-            "walker is already running",
+            "the service is already running",
         ));
     }
     let _ = std::fs::remove_file(&path);
@@ -91,36 +89,22 @@ pub fn serve(listener: UnixListener, handle: impl Fn(Request) + Send + 'static) 
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else { continue };
-            let request = match read_u32(&mut stream) {
-                // Connected and closed: open Walker, as GTK Walker did.
-                Err(_) => Request {
-                    args: None,
-                    reply: Reply(None),
-                    stdin: None,
-                },
-                Ok(n) if n <= 256 => {
-                    let mut args = Vec::with_capacity(n as usize);
-                    let mut ok = true;
-                    for _ in 0..n {
-                        match read_chunk(&mut stream, 1 << 16) {
-                            Ok(a) => args.push(String::from_utf8_lossy(&a).into_owned()),
-                            Err(_) => {
-                                ok = false;
-                                break;
-                            }
-                        }
-                    }
-                    if !ok {
-                        continue;
-                    }
-                    let stdin = stream.try_clone().ok();
-                    Request {
-                        args: Some(args),
-                        reply: Reply(Some(stream)),
-                        stdin,
-                    }
-                }
-                Ok(_) => continue,
+            let Ok(n) = read_u32(&mut stream) else { continue };
+            if n > 256 {
+                continue;
+            }
+            let args: io::Result<Vec<String>> = (0..n)
+                .map(|_| {
+                    read_chunk(&mut stream, 1 << 16)
+                        .map(|a| String::from_utf8_lossy(&a).into_owned())
+                })
+                .collect();
+            let Ok(args) = args else { continue };
+            let stdin = stream.try_clone().ok();
+            let request = Request {
+                args,
+                reply: Reply(Some(stream)),
+                stdin,
             };
             handle(request);
         }

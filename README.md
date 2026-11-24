@@ -1,13 +1,13 @@
-# walker (rewrite)
+# rwalker
 
-A from-scratch rewrite of [Walker](https://github.com/abenz1267/walker), the
-launcher for the [elephant](https://github.com/abenz1267/elephant) data
-provider. It keeps Walker's command line, config file, socket and behaviour,
-but replaces GTK4 with [vkui](../rlocalsend/crates/gui): Vulkan rendering
-through `ash`, and vkui's own Wayland client for the layer-shell surface.
+A launcher for the [elephant](https://github.com/abenz1267/elephant) data
+provider, written from scratch after [Walker](https://github.com/abenz1267/walker).
+It reads Walker's config file and follows its behaviour, but has its own command
+line, and draws with [vkui](../rlocalsend/crates/gui): Vulkan through `ash`,
+and vkui's own Wayland client for the layer-shell surface.
 
 ```sh
-cargo build --release          # target/release/walker
+cargo build --release          # target/release/rwalker
 cargo test
 ```
 
@@ -18,22 +18,42 @@ the Rust rewrite).
 
 ## Use
 
-Same as Walker:
-
 ```sh
-walker --gapplication-service      # the resident service (start it with the session)
-walker                             # show / hide it
-walker -m files                    # one provider
-printf 'a\nb\n' | walker -d        # dmenu: prints the choice; exit 130 if cancelled
-walker --help                      # all flags
+rwalker --service                  # the resident service (start it with the session)
+rwalker                            # open the launcher, or close it if open
+rwalker --close                    # close it if open
+rwalker -p files                   # query one provider
+rwalker -s myset                   # query a provider set from the config
+printf 'a\nb\n' | rwalker -d       # dmenu: prints the chosen line; exit 130 if cancelled
+printf 'a\nb\n' | rwalker -d --index --current 1
+rwalker --password                 # prints what was typed, hidden while typing
+rwalker --help                     # everything
 ```
 
-`walker` hands its arguments (and, for dmenu, its stdin) to the service over
-`$XDG_RUNTIME_DIR/walker/walker.sock` and prints the result. A connection that
-sends nothing opens the launcher, as with GTK Walker's socket. Without a
-service, `walker` runs on its own and exits when closed.
+`rwalker` hands its arguments (and, for dmenu, its stdin) to the service over
+`$XDG_RUNTIME_DIR/rwalker.sock` and prints the result. Without a service,
+`rwalker` runs on its own and exits when closed. Options follow the usual
+conventions: `--name value` or `--name=value`, `-p value` or `-pvalue`, grouped
+short switches. dmenu-only options without `--dmenu` are an error, and line
+numbers (`--index`, `--current`) count from 0, empty lines included.
 
-`elephant menu <name>` opens a menu in the running service, as before.
+`elephant menu <name>` opens a menu in the running service, as with Walker
+(elephant asks through its own subscription, not the command line).
+
+## Opening instantly
+
+The service keeps everything needed to show the launcher while it's hidden:
+the Vulkan device, the swapchain and the surfaces, which are *parked* rather
+than destroyed (the layer surface's role is dropped, so the compositor shows
+nothing). It also prepares them at startup, and after each close it fetches the
+results a plain open will show and loads their icons. Opening then draws the
+complete first frame into the parked surface at once and gives it back its layer
+role; the compositor maps it with the next configure. Fresh results are queried
+too and swapped in as a whole if they differ.
+
+`release_gpu_when_hidden = true` (default `false`) frees the device and
+surfaces while hidden instead: no GPU memory then, but each open takes about
+28 ms.
 
 ## What's the same
 
@@ -49,8 +69,9 @@ service, `walker` runs on its own and exits when closed.
   Walker: file names with `~`-shortened folders, clipboard times ("5 minutes
   ago", ✦ for pinned), symbol and unicode glyphs, the symbols grid, provider
   prefixes in the provider list, calc's large result.
-* **dmenu:** `--index`, `--current`, `--selectsingle`, `--keepopen`, `--exit`,
-  `--password`, `--inputonly`, fuzzy filtering as in Walker.
+* **dmenu:** the same features (index output, a current line, choosing a sole
+  match, password and input-only modes, staying open across calls), fuzzy
+  filtering as in Walker.
 * **Window:** the layer, anchors, exclusive zone and keyboard mode from
   `[shell]`, `as_window`, `click_to_close`, `close_when_open`,
   `ext_background_effect_blur`, niri's `launch_on_empty_workspace`.
@@ -70,29 +91,32 @@ service, `walker` runs on its own and exits when closed.
 * **Fonts:** vkui reads TrueType outlines and colour bitmap emoji (Noto Color
   Emoji). CFF-based fonts are skipped, so CJK text from Noto Sans CJK shows as
   boxes unless a TrueType CJK font is installed.
-* **`release_gpu_when_hidden`** (default `true`, a new setting): hiding frees
-  the Vulkan device, so the hidden service holds no GPU memory. Showing then
-  takes about 27 ms instead of 4 ms.
+* **Command line:** rwalker's own (see `rwalker --help`), not Walker's GLib
+  options. The binary, socket, window title, app id and layer namespace are
+  `rwalker`.
+* **`release_gpu_when_hidden`** (new): see above.
 * **`elephant listproviders`** runs in the background, so a slow elephant
   doesn't delay the window. Lines may have a tab-separated suffix (the Rust
   elephant prints `name<TAB>source`).
 
 ## Measurements
 
-Intel HD 620, Mesa, release build, the service with the default config:
+Intel HD 620, Mesa, release build, the service with the default config, in a
+headless sway; times are from the request reaching the service:
 
 | | |
 |---|---|
-| Hidden, before first show | 7 MB RSS, no GPU memory |
-| Shown | 21.7 MB RSS, 36 MB GPU memory (28.8 MB is the driver's baseline) |
-| Hidden after showing | 13 MB RSS, no GPU memory (21.7 MB and 28.8 MB GPU with `release_gpu_when_hidden = false`) |
-| Show to first frame | 27 ms (4 ms keeping the device) |
-| Binary | 3.1 MB |
+| Open to complete first frame | 0.5–0.9 ms (2.3 ms for the first open: icon upload) |
+| Open to mapped (compositor round trip included) | about 1 ms |
+| `rwalker` started to window mapped | about 2.5 ms |
+| Memory, shown or hidden | 22 MB RSS, 34–36 MB GPU memory |
+| With `release_gpu_when_hidden = true` | hidden 12.7 MB RSS and no GPU memory; opening takes 28 ms |
+| Binary | 3.2 MB |
 
 ## Layout
 
 ```
-src/main.rs      command line: service, client or standalone
+src/main.rs      entry: service, client or standalone
 src/app.rs       the launcher: Walker's logic and the drawing
 src/elephant.rs  elephant connections (main, menus, bluetooth)
 src/proto.rs     elephant's protobuf messages, encoded by hand
@@ -103,7 +127,7 @@ src/preview.rs   previews
 src/theme.rs     colours from style.css
 src/ipc.rs       the service socket
 src/niri.rs      niri's event stream (auto-launch)
-src/cli.rs       Walker's flags
+src/cli.rs       the command line
 ```
 
 ## License

@@ -38,6 +38,8 @@ pub enum Msg {
     AutoLaunch,
     /// `elephant listproviders` finished.
     Providers(Vec<String>),
+    /// Show a newer query's results received so far (see `pending`).
+    FlushPending(i32),
 }
 
 // Layout of the default theme, in logical pixels.
@@ -70,7 +72,10 @@ struct Dmenu {
     out: Option<Output>,
     session: u64,
     index: bool,
-    current: i64,
+    /// The line to highlight.
+    current: Option<usize>,
+    /// Lines read so far (empty ones too), numbering the next batch.
+    lines: usize,
     select_single: bool,
     input_only: bool,
     password: bool,
@@ -85,12 +90,12 @@ struct ActionsMenu {
 /// Per-invocation parameters, reset when Walker closes.
 #[derive(Default)]
 struct Params {
-    width: Option<i64>,
-    height: Option<i64>,
-    min_width: Option<i64>,
-    max_width: Option<i64>,
-    min_height: Option<i64>,
-    max_height: Option<i64>,
+    width: Option<u32>,
+    height: Option<u32>,
+    min_width: Option<u32>,
+    max_width: Option<u32>,
+    min_height: Option<u32>,
+    max_height: Option<u32>,
     no_search: bool,
     no_hints: bool,
     placeholder: String,
@@ -129,6 +134,8 @@ pub struct Walker {
     loader: Loader,
     images: HashMap<u64, ImageState>,
     decoded: Vec<(u64, Decoded)>,
+    /// The output scale of the last build (for loading icons while hidden).
+    scale: f32,
 
     visible: bool,
     shown_spec: Option<Spec>,
@@ -141,6 +148,9 @@ pub struct Walker {
     selected: usize,
     scroll_to_selected: bool,
     query_done: bool,
+    /// Results of a newer query, held until it is done (or for a moment)
+    /// so the list is replaced at once rather than refilled item by item.
+    pending: Vec<Item>,
     query: String,
     provider: String,
     prefix_provider: String,
@@ -169,7 +179,7 @@ pub struct Walker {
     last_click: Option<(usize, Instant)>,
     preview: Option<(String, Content, u64)>,
     preview_generation: u64,
-    /// dmenu --selectsingle: activate the only item on the next build.
+    /// dmenu --select-single: activate the only item on the next build.
     pending_select_single: bool,
     /// The invocation of a standalone run, handled on start.
     initial: Option<Args>,
@@ -230,6 +240,7 @@ impl Walker {
             loader,
             images: HashMap::new(),
             decoded: Vec::new(),
+            scale: 1.0,
             visible: false,
             shown_spec: None,
             params: Params::default(),
@@ -240,6 +251,7 @@ impl Walker {
             selected: 0,
             scroll_to_selected: false,
             query_done: false,
+            pending: Vec::new(),
             query: String::new(),
             provider: String::new(),
             prefix_provider: String::new(),
@@ -340,7 +352,7 @@ impl Walker {
 
     // ---- invocation ---------------------------------------------------------------
 
-    /// A `walker` invocation (or the service's start in standalone mode).
+    /// An `rwalker` invocation (or the start in standalone mode).
     pub fn command_line(
         &mut self,
         args: Args,
@@ -360,7 +372,7 @@ impl Walker {
             }
         }
         self.params.param_close = args.close;
-        self.params.hide_qa = args.hideqa;
+        self.params.hide_qa = args.no_quick_activate;
         let mut message = String::new();
         if let Some(t) = &args.theme {
             if Theme::exists(t, self.cfg.additional_theme_location.as_deref()) {
@@ -375,12 +387,12 @@ impl Walker {
         }
         self.params.height = args.height;
         self.params.width = args.width;
-        self.params.min_width = args.minwidth;
-        self.params.min_height = args.minheight;
-        self.params.max_width = args.maxwidth;
-        self.params.max_height = args.maxheight;
-        self.params.no_search = args.nosearch;
-        self.params.no_hints = args.nohints;
+        self.params.min_width = args.min_width;
+        self.params.min_height = args.min_height;
+        self.params.max_width = args.max_width;
+        self.params.max_height = args.max_height;
+        self.params.no_search = args.no_search;
+        self.params.no_hints = args.no_hints;
         if let Some(p) = &args.placeholder {
             self.params.placeholder = p.clone();
         }
@@ -393,10 +405,10 @@ impl Walker {
                 self.error.clear();
                 self.emergency = false;
             }
-            if args.keepopen && self.service {
+            if args.keep_open && self.service {
                 self.dmenu_keep_open = true;
             }
-            self.dmenu_exit_after = args.exit;
+            self.dmenu_exit_after = args.last;
             // A dmenu call still waiting is cancelled by the new one.
             if let Some(mut old) = self.dmenu.take() {
                 cancel(&mut old);
@@ -412,16 +424,17 @@ impl Walker {
                 out: Some(out),
                 session,
                 index: args.index,
-                current: args.current.unwrap_or(0),
-                select_single: args.selectsingle,
-                input_only: args.inputonly,
+                current: args.current,
+                lines: 0,
+                select_single: args.select_single,
+                input_only: args.input_only,
                 password: args.password,
             });
             self.set_input_text("");
             self.preview = None;
             self.rows.clear();
             self.refilter();
-            if !args.inputonly {
+            if !args.input_only {
                 let post = self.post.clone();
                 let push = move |lines| post.send(Msg::DmenuLines { session, lines });
                 match stdin {
@@ -439,7 +452,7 @@ impl Walker {
         self.activate(cx);
     }
 
-    /// A bare connection to the socket: open with defaults.
+    /// Opens with defaults (niri's auto-launch).
     fn open_default(&mut self, cx: &mut Cx) {
         self.params = Params::default();
         self.dmenu = None;
@@ -480,6 +493,11 @@ impl Walker {
             } else {
                 String::new()
             };
+            if !text.is_empty() {
+                self.rows.clear();
+                self.pending.clear();
+                self.refilter();
+            }
             self.set_input_text(&text);
         }
         self.visible = true;
@@ -594,10 +612,25 @@ impl Walker {
             self.dmenu_keep_open = false;
         }
         self.rows.clear();
+        self.pending.clear();
         self.refilter();
         self.columns = 1;
         let theme = self.cfg.theme.clone();
         self.set_theme(&theme);
+        self.prefetch();
+    }
+
+    /// Hidden: fetches what a plain open shows, so its first frame has the
+    /// results (the open queries again and swaps in any changes).
+    fn prefetch(&mut self) {
+        if self.service && self.connected() && !self.emergency && self.opens_with_empty_query() {
+            self.query.clear();
+            self.send_query("");
+        }
+    }
+
+    fn opens_with_empty_query(&self) -> bool {
+        !self.cfg.resume_last_query || self.last_query.get("").is_none_or(String::is_empty)
     }
 
     // ---- providers and queries ----------------------------------------------------------
@@ -632,8 +665,12 @@ impl Walker {
         }
         let p = self.active_provider().to_string();
         if p.is_empty() {
-            self.rows.clear();
-            self.refilter();
+            // Leaving a grid: its items don't belong in the list.
+            if self.columns != 1 {
+                self.rows.clear();
+                self.pending.clear();
+                self.refilter();
+            }
             self.columns = 1;
             return;
         }
@@ -758,11 +795,12 @@ impl Walker {
             _ => self.cfg.providers.max_results,
         };
         if self.cfg.debug {
-            println!(
+            debug!(
                 "query: {:?} {:?} exact={} max={}",
                 req.providers, req.query, req.exactsearch, req.maxresults
             );
         }
+        self.query_done = false;
         self.elephant.query(&req);
     }
 
@@ -847,31 +885,36 @@ impl Walker {
                     *c = content;
                 }
             }
-            Msg::Request(req) => match req.args {
-                None => self.open_default(cx),
-                Some(argv) => match crate::cli::parse(argv) {
-                    Ok(args) => self.command_line(args, req.reply, req.stdin, cx),
-                    Err(e) => {
-                        let mut reply = req.reply;
-                        reply.send(1, &e);
-                    }
-                },
+            Msg::Request(req) => match crate::cli::parse(req.args) {
+                Ok(args) if self.cfg.debug => {
+                    debug!("request: {args:?}");
+                    self.command_line(args, req.reply, req.stdin, cx)
+                }
+                Ok(args) => self.command_line(args, req.reply, req.stdin, cx),
+                Err(e) => {
+                    let mut reply = req.reply;
+                    reply.send(1, &e);
+                }
             },
             Msg::DmenuLines { session, lines } => {
-                let Some(d) = &self.dmenu else { return };
+                let Some(d) = &mut self.dmenu else { return };
                 if d.session != session {
                     return;
                 }
-                let start = self.rows.len() as i32;
+                let start = d.lines;
+                d.lines += lines.len();
                 for (i, line) in lines.into_iter().enumerate() {
                     let text = line.trim();
                     if text.is_empty() {
                         continue;
                     }
+                    let n = start + i;
                     let item = Item {
+                        identifier: n.to_string(),
                         text: text.to_string(),
                         provider: "dmenu".into(),
-                        score: 1_000_000 - (start + i as i32),
+                        // Keeps the input's order.
+                        score: 1_000_000i32.saturating_sub(n as i32),
                         actions: vec!["select".into()],
                         ..Item::default()
                     };
@@ -885,6 +928,11 @@ impl Walker {
                 }
             }
             Msg::PlaceholderText(t) => self.input_placeholder = t,
+            Msg::FlushPending(qid) => {
+                if self.pending.first().is_some_and(|p| p.qid == qid) {
+                    self.flush_pending();
+                }
+            }
             Msg::Providers(list) => self.set_providers(list),
             Msg::AutoLaunch => {
                 if !self.visible {
@@ -896,16 +944,55 @@ impl Walker {
         }
     }
 
+    /// Hidden: starts loading the icons of the rows the next open shows
+    /// first, so they are in its first frame.
+    fn preload_icons(&mut self) {
+        if self.visible || self.columns != 1 {
+            return;
+        }
+        let wanted: Vec<(Source, f32)> = self
+            .shown
+            .iter()
+            .take(12)
+            .map(|&i| &self.rows[i].item)
+            .filter(|item| self.glyph(item).is_none() && self.has_icon(item))
+            .map(|item| (icon_source(item), self.icon_size(item)))
+            .collect();
+        for (source, size) in wanted {
+            let px = (size * self.scale).round().max(1.0) as u32;
+            let key = icons::key(&source, px);
+            if let std::collections::hash_map::Entry::Vacant(e) = self.images.entry(key) {
+                e.insert(ImageState::Loading);
+                self.loader.load(source, px);
+            }
+        }
+    }
+
+    /// Replaces the rows with the newer query's results.
+    fn flush_pending(&mut self) {
+        if self.pending.is_empty() || self.is_dmenu() || self.emergency || self.actions_menu.is_some() {
+            self.pending.clear();
+            return;
+        }
+        self.rows = std::mem::take(&mut self.pending)
+            .into_iter()
+            .map(|item| Row { item, fuzzy: 0 })
+            .collect();
+        self.selected = 0;
+        self.scroll_to_selected = true;
+        self.refilter();
+    }
+
     fn elephant_msg(&mut self, m: elephant::Msg, cx: &mut Cx) {
         use elephant::Msg as E;
         if self.cfg.debug {
             match &m {
-                E::Item(i) => println!("item: qid={} {} {:?}", i.qid, i.provider, i.text),
-                E::Update(i) => println!("update: {} {:?}", i.identifier, i.text),
-                E::QueryDone => println!("query done"),
-                E::Clear => println!("clear"),
-                E::Activated => println!("activated"),
-                E::ProviderState { actions } => println!("provider state: {actions:?}"),
+                E::Item(i) => debug!("item: qid={} {} {:?}", i.qid, i.provider, i.text),
+                E::Update(i) => debug!("update: {} {:?}", i.identifier, i.text),
+                E::QueryDone => debug!("query done"),
+                E::Clear => debug!("clear"),
+                E::Activated => debug!("activated"),
+                E::ProviderState { actions } => debug!("provider state: {actions:?}"),
                 _ => {}
             }
         }
@@ -919,22 +1006,33 @@ impl Walker {
                 self.emergency = false;
                 if self.visible && !self.is_dmenu() {
                     self.on_input_changed();
+                } else if !self.visible {
+                    self.prefetch();
                 }
             }
             E::Item(item) => {
                 self.status = None;
-                let replace = self
-                    .rows
-                    .last()
-                    .is_some_and(|last| item.qid > last.item.qid);
-                if replace {
-                    self.rows.clear();
-                    self.selected = 0;
-                    self.scroll_to_selected = true;
-                    self.query_done = false;
+                let newer = self.rows.last().is_some_and(|last| item.qid > last.item.qid);
+                if !newer && self.pending.is_empty() {
+                    self.rows.push(Row { item, fuzzy: 0 });
+                    self.refilter();
+                    return;
                 }
-                self.rows.push(Row { item, fuzzy: 0 });
-                self.refilter();
+                if self.pending.first().is_some_and(|p| p.qid != item.qid) {
+                    if self.pending[0].qid > item.qid {
+                        return; // From a query already superseded.
+                    }
+                    self.pending.clear();
+                }
+                if self.pending.is_empty() {
+                    // A slow provider shouldn't hold back the fast ones.
+                    let (post, qid) = (self.post.clone(), item.qid);
+                    std::thread::spawn(move || {
+                        std::thread::sleep(std::time::Duration::from_millis(60));
+                        post.send(Msg::FlushPending(qid));
+                    });
+                }
+                self.pending.push(item);
             }
             E::Update(item) => {
                 if let Some(i) = self
@@ -955,10 +1053,13 @@ impl Walker {
             }
             E::Clear => {
                 self.rows.clear();
+                self.pending.clear();
                 self.refilter();
                 self.preview = None;
             }
             E::QueryDone => {
+                self.flush_pending();
+                self.preload_icons();
                 self.query_done = true;
                 self.status = None;
                 self.handle_changed_items();
@@ -989,6 +1090,10 @@ impl Walker {
             }
             E::Menu(value) => {
                 self.global_actions = None;
+                // Not the prefetched results under the menu's name.
+                self.rows.clear();
+                self.pending.clear();
+                self.refilter();
                 self.set_provider(value);
                 self.set_input_text("");
                 if !self.visible {
@@ -1047,7 +1152,7 @@ impl Walker {
     fn on_key(&mut self, key: &KeyEvent, cx: &mut Cx) -> bool {
         let bind = Bind::of(key);
         if self.cfg.debug {
-            println!("bind: {:?} {:#x}", key.mods, bind.sym);
+            debug!("bind: {:?} {:#x}", key.mods, bind.sym);
         }
         let grid = self.columns > 1;
         if !self.connected() && !self.is_dmenu() {
@@ -1230,7 +1335,7 @@ impl Walker {
             match provider {
                 "dmenu" => {
                     let out = match &self.dmenu {
-                        Some(d) if d.index => format!("{}", 1_000_000 - item.score),
+                        Some(d) if d.index => item.identifier.clone(),
                         _ => item.text.clone(),
                     };
                     if let Some(d) = &mut self.dmenu {
@@ -1580,15 +1685,18 @@ impl Walker {
             } else {
                 Keyboard::OnDemand
             },
-            namespace: "walker".into(),
+            namespace: "rwalker".into(),
             width: (w + 2.0 * SHADOW) as u32,
             height: (h + 2.0 * SHADOW) as u32,
             transparent: true,
             blur: None,
-            title: "Walker".into(),
-            app_id: "dev.benz.walker".into(),
+            title: "rwalker".into(),
+            app_id: "rwalker".into(),
             resizable: false,
             min_size: (0, 0),
+            // Hidden, keep the surface (and the device), so showing is
+            // immediate.
+            keep_when_hidden: !self.cfg.release_gpu_when_hidden,
         };
         if self.cfg.ext_background_effect_blur {
             spec.blur = Some(Blur {
@@ -2059,7 +2167,8 @@ impl Walker {
         let current = self
             .dmenu
             .as_ref()
-            .is_some_and(|d| d.current != 0 && d.current as usize == i + 1);
+            .and_then(|d| d.current)
+            .is_some_and(|c| item.identifier == c.to_string());
         let fg = if current {
             t.accent.shade(1.6).color()
         } else {
@@ -2352,10 +2461,14 @@ impl wl::App for Walker {
     fn start(&mut self, cx: &mut Cx) {
         if let Some(args) = self.initial.take() {
             self.command_line(args, Reply::none(), None, cx);
+        } else if self.service && !self.cfg.release_gpu_when_hidden {
+            // Ready to show before the first request.
+            cx.prepare = Some(self.spec());
         }
     }
 
     fn build(&mut self, ui: &mut Ui, cx: &mut Cx) {
+        self.scale = ui.scale;
         if !self.visible {
             return;
         }

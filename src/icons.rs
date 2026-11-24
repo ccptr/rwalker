@@ -45,7 +45,7 @@ impl Loader {
     pub fn start(post: Post) -> Loader {
         let (tx, rx) = channel();
         std::thread::Builder::new()
-            .name("walker-icons".into())
+            .name("rwalker-icons".into())
             .spawn(move || run(rx, post))
             .expect("spawn icon thread");
         Loader { tx }

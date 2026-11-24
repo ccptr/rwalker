@@ -1,101 +1,128 @@
-//! Walker's command line, parsed like GLib does: `--name value`,
-//! `--name=value`, `-x value`, `-xvalue`, and grouped short flags (`-dN`).
+//! The command line. Long options take their value as `--name value` or
+//! `--name=value`; the few short ones as `-p value` or `-pvalue`, and short
+//! switches can be grouped (`-dh`). `--` ends the options.
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Args {
-    pub version: bool,
     pub help: bool,
-    /// Run as the resident service (`--gapplication-service`, as before).
+    pub version: bool,
+    /// Run the resident service.
     pub service: bool,
-    pub nosearch: bool,
-    pub nohints: bool,
-    pub inputonly: bool,
-    pub password: bool,
-    pub selectsingle: bool,
-    pub index: bool,
+    /// Close the launcher if it is open (and don't open it otherwise).
+    pub close: bool,
+
     pub provider: Option<String>,
     pub set: Option<String>,
-    pub placeholder: Option<String>,
-    pub height: Option<i64>,
-    pub minheight: Option<i64>,
-    pub maxheight: Option<i64>,
-    pub width: Option<i64>,
-    pub minwidth: Option<i64>,
-    pub maxwidth: Option<i64>,
-    pub current: Option<i64>,
     pub theme: Option<String>,
+    pub placeholder: Option<String>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub min_width: Option<u32>,
+    pub max_width: Option<u32>,
+    pub min_height: Option<u32>,
+    pub max_height: Option<u32>,
+    pub no_search: bool,
+    pub no_hints: bool,
+    pub no_quick_activate: bool,
+
     pub dmenu: bool,
-    pub close: bool,
-    pub hideqa: bool,
-    pub keepopen: bool,
-    pub exit: bool,
+    pub index: bool,
+    /// The line to highlight, counted from 0.
+    pub current: Option<usize>,
+    pub select_single: bool,
+    pub input_only: bool,
+    pub password: bool,
+    pub keep_open: bool,
+    pub last: bool,
 }
 
-pub const HELP: &str = "Usage:
-  walker [OPTION…]
+pub const HELP: &str = "\
+Usage: rwalker [OPTIONS]
+
+Opens the launcher, or closes it if it is already open. The request goes to
+the running service (rwalker --service) if there is one; otherwise rwalker
+runs on its own until the launcher closes.
 
 Options:
-  -v, --version              show version
-  -n, --nosearch             hide search input
-  -N, --nohints              hide keybind hints
-  -I, --inputonly            only show input. dmenu only.
-  -x, --password             use as password input. sets dmenu automatically.
-  -X, --selectsingle         auto-select single entry
-  -i, --index                prints the selected index instead of its value. dmenu only.
-  -m, --provider=PROVIDER    exclusive provider to query
-  -s, --set=SET              provider set to use
-  -p, --placeholder=TEXT     input placeholder.
-  -h, --height=N             forced height. concerned with overall box.
-  --minheight=N              min height. concerned with scrolled content.
-  --maxheight=N              max height. concerned with scrolled content.
-  -c, --current=N            mark current value. dmenu only.
-  -w, --width=N              forced width. concerned with overall box.
-  --minwidth=N               min width. concerned with scrolled content.
-  --maxwidth=N               max width. concerned with scrolled content.
-  -t, --theme=NAME           theme to use
-  -d, --dmenu                dmenu
-  -q, --close                closes walker when open
-  -H, --hideqa               hides quick activation buttons
-  -k, --keepopen             keep walker open after selection. only when using service. dmenu only.
-  -e, --exit                 exit after this dmenu call. only when using service. dmenu only
-  --gapplication-service     run as the resident service
-  --help                     show this help
+      --service              run the resident service
+      --close                close the launcher if it is open
+  -p, --provider NAME        query only the provider NAME
+  -s, --set NAME             query the provider set NAME (from the config)
+  -t, --theme NAME           use the theme NAME
+      --placeholder TEXT     text shown in the empty search field
+      --width PX             width of the launcher
+      --height PX            height of the launcher
+      --min-width PX         smallest width of the result list
+      --max-width PX         largest width of the result list
+      --min-height PX        smallest height of the result list
+      --max-height PX        largest height of the result list
+      --no-search            hide the search field
+      --no-hints             hide the keybind hints
+      --no-quick-activate    hide the quick-activation labels (F1-F4)
+  -h, --help                 show this help
+  -V, --version              show the version
+
+Choosing a line from standard input (dmenu):
+  -d, --dmenu                list stdin's lines; print the chosen one
+      --index                print the chosen line's number (from 0) instead
+      --current N            highlight line N (from 0)
+      --select-single        choose the only remaining line without asking
+      --input-only           show no list; print what was typed
+      --password             like --input-only, with the typing hidden
+      --keep-open            stay open after the choice, for the next --dmenu
+                             call (service only)
+      --last                 close after this choice, ending --keep-open
+
+Exit status: 0 on success, 130 when a dmenu choice is cancelled, 1 on errors.
 ";
 
 enum Kind {
-    Flag(fn(&mut Args)),
+    Switch(fn(&mut Args)),
     Text(fn(&mut Args, String)),
-    Int(fn(&mut Args, i64)),
+    Pixels(fn(&mut Args, u32)),
+    Line(fn(&mut Args, usize)),
 }
 
-fn option(name: &str) -> Option<Kind> {
+fn long(name: &str) -> Option<Kind> {
     use Kind::*;
     Some(match name {
-        "version" | "v" => Flag(|a| a.version = true),
-        "help" | "?" => Flag(|a| a.help = true),
-        "gapplication-service" | "service" => Flag(|a| a.service = true),
-        "nosearch" | "n" => Flag(|a| a.nosearch = true),
-        "nohints" | "N" => Flag(|a| a.nohints = true),
-        "inputonly" | "I" => Flag(|a| a.inputonly = true),
-        "password" | "x" => Flag(|a| a.password = true),
-        "selectsingle" | "X" => Flag(|a| a.selectsingle = true),
-        "index" | "i" => Flag(|a| a.index = true),
-        "dmenu" | "d" => Flag(|a| a.dmenu = true),
-        "close" | "q" => Flag(|a| a.close = true),
-        "hideqa" | "H" => Flag(|a| a.hideqa = true),
-        "keepopen" | "k" => Flag(|a| a.keepopen = true),
-        "exit" | "e" => Flag(|a| a.exit = true),
-        "provider" | "m" => Text(|a, v| a.provider = Some(v)),
-        "set" | "s" => Text(|a, v| a.set = Some(v)),
-        "placeholder" | "p" => Text(|a, v| a.placeholder = Some(v)),
-        "theme" | "t" => Text(|a, v| a.theme = Some(v)),
-        "height" | "h" => Int(|a, v| a.height = Some(v)),
-        "minheight" => Int(|a, v| a.minheight = Some(v)),
-        "maxheight" => Int(|a, v| a.maxheight = Some(v)),
-        "width" | "w" => Int(|a, v| a.width = Some(v)),
-        "minwidth" => Int(|a, v| a.minwidth = Some(v)),
-        "maxwidth" => Int(|a, v| a.maxwidth = Some(v)),
-        "current" | "c" => Int(|a, v| a.current = Some(v)),
+        "help" => Switch(|a| a.help = true),
+        "version" => Switch(|a| a.version = true),
+        "service" => Switch(|a| a.service = true),
+        "close" => Switch(|a| a.close = true),
+        "provider" => Text(|a, v| a.provider = Some(v)),
+        "set" => Text(|a, v| a.set = Some(v)),
+        "theme" => Text(|a, v| a.theme = Some(v)),
+        "placeholder" => Text(|a, v| a.placeholder = Some(v)),
+        "width" => Pixels(|a, v| a.width = Some(v)),
+        "height" => Pixels(|a, v| a.height = Some(v)),
+        "min-width" => Pixels(|a, v| a.min_width = Some(v)),
+        "max-width" => Pixels(|a, v| a.max_width = Some(v)),
+        "min-height" => Pixels(|a, v| a.min_height = Some(v)),
+        "max-height" => Pixels(|a, v| a.max_height = Some(v)),
+        "no-search" => Switch(|a| a.no_search = true),
+        "no-hints" => Switch(|a| a.no_hints = true),
+        "no-quick-activate" => Switch(|a| a.no_quick_activate = true),
+        "dmenu" => Switch(|a| a.dmenu = true),
+        "index" => Switch(|a| a.index = true),
+        "current" => Line(|a, v| a.current = Some(v)),
+        "select-single" => Switch(|a| a.select_single = true),
+        "input-only" => Switch(|a| a.input_only = true),
+        "password" => Switch(|a| a.password = true),
+        "keep-open" => Switch(|a| a.keep_open = true),
+        "last" => Switch(|a| a.last = true),
+        _ => return None,
+    })
+}
+
+fn short(c: char) -> Option<&'static str> {
+    Some(match c {
+        'p' => "provider",
+        's' => "set",
+        't' => "theme",
+        'd' => "dmenu",
+        'h' => "help",
+        'V' => "version",
         _ => return None,
     })
 }
@@ -104,89 +131,143 @@ pub fn parse<I: IntoIterator<Item = String>>(argv: I) -> Result<Args, String> {
     let mut args = Args::default();
     let mut it = argv.into_iter();
     while let Some(arg) = it.next() {
-        // Long option, with the value after '=' or as the next argument.
-        let (names, inline): (Vec<String>, Option<String>) =
-            if let Some(long) = arg.strip_prefix("--") {
-                match long.split_once('=') {
-                    Some((n, v)) => (vec![n.to_string()], Some(v.to_string())),
-                    None => (vec![long.to_string()], None),
-                }
-            } else if let Some(short) = arg.strip_prefix('-').filter(|s| !s.is_empty()) {
-                // Grouped short flags; an option with a value takes the rest.
-                let chars: Vec<char> = short.chars().collect();
-                let mut names = Vec::new();
-                let mut inline = None;
-                for (i, c) in chars.iter().enumerate() {
-                    let name = c.to_string();
-                    let takes_value = matches!(option(&name), Some(Kind::Text(_) | Kind::Int(_)));
-                    names.push(name);
-                    if takes_value {
-                        let rest: String = chars[i + 1..].iter().collect();
-                        if !rest.is_empty() {
-                            inline = Some(rest);
-                        }
-                        break;
-                    }
-                }
-                (names, inline)
-            } else {
-                return Err(format!("Unknown argument: {arg}"));
-            };
-        let mut inline = inline;
-        for name in names {
-            let kind = option(&name).ok_or_else(|| format!("Unknown option {arg}"))?;
-            match kind {
-                Kind::Flag(set) => set(&mut args),
-                Kind::Text(set) => {
-                    let v = inline
-                        .take()
-                        .or_else(|| it.next())
-                        .ok_or_else(|| format!("Missing argument for {arg}"))?;
-                    set(&mut args, v);
-                }
-                Kind::Int(set) => {
-                    let v = inline
-                        .take()
-                        .or_else(|| it.next())
-                        .ok_or_else(|| format!("Missing argument for {arg}"))?;
-                    let n = v
-                        .trim()
-                        .parse()
-                        .map_err(|_| format!("Cannot parse integer value “{v}” for {arg}"))?;
-                    set(&mut args, n);
-                }
+        if arg == "--" {
+            if let Some(extra) = it.next() {
+                return Err(format!("unexpected argument '{extra}'"));
             }
+            break;
+        }
+        if let Some(rest) = arg.strip_prefix("--") {
+            let (name, inline) = match rest.split_once('=') {
+                Some((n, v)) => (n, Some(v.to_string())),
+                None => (rest, None),
+            };
+            let kind = long(name).ok_or_else(|| format!("unknown option '--{name}'"))?;
+            apply(&mut args, kind, &format!("--{name}"), inline, &mut it)?;
+        } else if let Some(group) = arg.strip_prefix('-').filter(|s| !s.is_empty()) {
+            for (i, c) in group.char_indices() {
+                let name = short(c).ok_or_else(|| format!("unknown option '-{c}'"))?;
+                let kind = long(name).expect("short options name long ones");
+                if let Kind::Switch(set) = kind {
+                    set(&mut args);
+                    continue;
+                }
+                // An option with a value takes the rest of the group.
+                let rest = &group[i + c.len_utf8()..];
+                let inline = (!rest.is_empty()).then(|| rest.to_string());
+                apply(&mut args, kind, &format!("-{c}"), inline, &mut it)?;
+                break;
+            }
+        } else {
+            return Err(format!("unexpected argument '{arg}'"));
         }
     }
     if args.password {
+        args.input_only = true;
+    }
+    if args.input_only {
         args.dmenu = true;
-        args.inputonly = true;
+    }
+    let dmenu_only = [
+        (args.index, "--index"),
+        (args.current.is_some(), "--current"),
+        (args.select_single, "--select-single"),
+        (args.keep_open, "--keep-open"),
+        (args.last, "--last"),
+    ];
+    if !args.dmenu
+        && let Some((_, name)) = dmenu_only.iter().find(|(set, _)| *set)
+    {
+        return Err(format!("{name} needs --dmenu"));
+    }
+    if args.service && args.close {
+        return Err("--service and --close can't be combined".into());
     }
     Ok(args)
+}
+
+fn apply(
+    args: &mut Args,
+    kind: Kind,
+    name: &str,
+    inline: Option<String>,
+    rest: &mut impl Iterator<Item = String>,
+) -> Result<(), String> {
+    let mut value = || {
+        inline
+            .clone()
+            .or_else(|| rest.next())
+            .ok_or_else(|| format!("{name} needs a value"))
+    };
+    match kind {
+        Kind::Switch(set) => {
+            if inline.is_some() {
+                return Err(format!("{name} takes no value"));
+            }
+            set(args);
+        }
+        Kind::Text(set) => set(args, value()?),
+        Kind::Pixels(set) => {
+            let v = value()?;
+            let n = v
+                .trim()
+                .parse()
+                .map_err(|_| format!("{name}: '{v}' is not a size in pixels"))?;
+            set(args, n);
+        }
+        Kind::Line(set) => {
+            let v = value()?;
+            let n = v
+                .trim()
+                .parse()
+                .map_err(|_| format!("{name}: '{v}' is not a line number"))?;
+            set(args, n);
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn p(s: &str) -> Args {
-        parse(s.split_whitespace().map(String::from)).unwrap()
+    fn p(s: &str) -> Result<Args, String> {
+        parse(s.split_whitespace().map(String::from))
     }
 
     #[test]
     fn forms() {
-        let a = p("-m files --theme=dark -dN --width 300 -h500 -c 2");
+        let a = p("-p files --theme=dark --width 300 --max-height=500").unwrap();
         assert_eq!(a.provider.as_deref(), Some("files"));
         assert_eq!(a.theme.as_deref(), Some("dark"));
-        assert!(a.dmenu && a.nohints);
-        assert_eq!(
-            (a.width, a.height, a.current),
-            (Some(300), Some(500), Some(2))
-        );
-        assert!(p("--gapplication-service").service);
-        let a = p("-x");
-        assert!(a.dmenu && a.inputonly && a.password);
-        assert!(parse(["--nope".to_string()]).is_err());
-        assert!(parse(["-m".to_string()]).is_err());
+        assert_eq!((a.width, a.max_height), (Some(300), Some(500)));
+        let a = p("-dpfiles --current 2 --index").unwrap();
+        assert!(a.dmenu && a.index);
+        assert_eq!(a.provider.as_deref(), Some("files"));
+        assert_eq!(a.current, Some(2));
+        assert!(p("--service").unwrap().service);
+        assert_eq!(p("").unwrap(), Args::default());
+    }
+
+    #[test]
+    fn implied_and_rejected() {
+        let a = p("--password").unwrap();
+        assert!(a.dmenu && a.input_only && a.password);
+        assert!(p("--input-only").unwrap().dmenu);
+        for bad in [
+            "--nope",
+            "-x",
+            "-p",
+            "--width wide",
+            "--width -3",
+            "--dmenu=yes",
+            "--index",
+            "--keep-open",
+            "--service --close",
+            "stray",
+            "-- stray",
+        ] {
+            assert!(p(bad).is_err(), "{bad}");
+        }
     }
 }

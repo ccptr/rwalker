@@ -20,10 +20,10 @@ actions_as_menu = false            # display all possible actions in a submenu
 autoplay_videos = false            # auto-play video previews
 ext_background_effect_blur = false # request the compositor to blur behind the box-wrapper via ext-background-effect-v1 (compositor must support it)
 blur_corner_radius = 20            # blur region radius on GTK older than 4.24; GTK 4.24+ uses the theme's .box-wrapper border-radius
-release_gpu_when_hidden = true     # free the Vulkan device while hidden (about 30 MB of GPU memory and some RAM); showing again takes a few more milliseconds
+release_gpu_when_hidden = false    # free the Vulkan device while hidden: saves about 30 MB of GPU memory and 9 MB of RAM, but showing then takes ~27 ms instead of ~4 ms
 
 [niri]
-launch_on_empty_workspace = false # automatically launch walker when an empty workspace receives focus (requires walker to run as a service)
+launch_on_empty_workspace = false # automatically open the launcher when an empty workspace receives focus (requires rwalker --service)
 launch_on_startup = false         # launch walker on the initially focused workspace if it is empty
 cmd_on_esc = ""                   # shell command to run when pressing Escape after an automatic launch
 

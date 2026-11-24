@@ -1,9 +1,16 @@
-//! Walker, rewritten on vkui: a launcher for the elephant data provider.
+//! rwalker: a launcher for the elephant data provider, on vkui.
 //!
-//! `walker --gapplication-service` runs the resident service, which shows
-//! and hides the launcher when `walker` is invoked (or the socket is
-//! touched). Without a service, `walker` runs on its own and exits when
-//! closed.
+//! `rwalker --service` runs the resident service; `rwalker` then asks it to
+//! open or close the launcher (or to run a dmenu choice) over its socket.
+//! Without a service, `rwalker` runs on its own and exits when closed.
+
+/// `println!` stamped with the monotonic clock in ms (as vkui's
+/// VKUI_STATS lines are), for `debug = true`.
+macro_rules! debug {
+    ($($t:tt)*) => {
+        println!("[{:.1}] {}", $crate::mono_ms(), format_args!($($t)*))
+    };
+}
 
 mod app;
 mod cli;
@@ -26,7 +33,7 @@ fn main() {
     let args = match cli::parse(raw.clone()) {
         Ok(a) => a,
         Err(e) => {
-            eprintln!("{e}\n\n{}", cli::HELP);
+            eprintln!("rwalker: {e}\nTry 'rwalker --help'.");
             std::process::exit(1);
         }
     };
@@ -35,24 +42,25 @@ fn main() {
         return;
     }
     if args.version {
-        println!("{}", env!("CARGO_PKG_VERSION"));
+        println!("rwalker {}", env!("CARGO_PKG_VERSION"));
         return;
     }
     if args.service {
         run(true, None);
     }
     if let Ok(stream) = UnixStream::connect(ipc::socket_path()) {
-        let stdin = args.dmenu && !args.inputonly;
+        let stdin = args.dmenu && !args.input_only;
         match ipc::client(stream, &raw, stdin) {
             Ok(code) => std::process::exit(code as i32),
-            Err(e) => eprintln!("walker service: {e}"),
+            Err(e) => {
+                eprintln!("rwalker: the service didn't answer: {e}");
+                std::process::exit(1);
+            }
         }
     }
     if args.close {
+        // Nothing is open without a service.
         return;
-    }
-    if !args.dmenu {
-        println!("make sure 'walker --gapplication-service' is running!");
     }
     run(false, Some(args));
 }
@@ -68,7 +76,7 @@ fn run(service: bool, args: Option<cli::Args>) -> ! {
                     ipc::serve(listener, move |req| p.send(app::Msg::Request(req)));
                 }
                 Err(e) => {
-                    eprintln!("walker: {e}");
+                    eprintln!("rwalker: {e}");
                     std::process::exit(1);
                 }
             }
@@ -88,7 +96,7 @@ fn run(service: bool, args: Option<cli::Args>) -> ! {
     match result {
         Ok(()) => std::process::exit(0),
         Err(e) => {
-            eprintln!("walker: {e}");
+            eprintln!("rwalker: {e}");
             std::process::exit(1);
         }
     }
@@ -96,4 +104,22 @@ fn run(service: bool, args: Option<cli::Args>) -> ! {
 
 fn walker_niri_config() -> config::Niri {
     config::Config::load().0.niri
+}
+
+pub fn mono_ms() -> f64 {
+    let mut ts = TimeSpec::default();
+    // CLOCK_MONOTONIC.
+    unsafe { clock_gettime(1, &mut ts) };
+    ts.sec as f64 * 1000.0 + ts.nsec as f64 / 1e6
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct TimeSpec {
+    sec: i64,
+    nsec: i64,
+}
+
+unsafe extern "C" {
+    fn clock_gettime(clock: i32, ts: *mut TimeSpec) -> i32;
 }

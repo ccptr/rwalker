@@ -500,6 +500,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
+name = "rwalker"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "memmap2",
+ "nucleo-matcher",
+ "resvg",
+ "serde",
+ "serde_json",
+ "toml",
+ "vkui",
+ "zune-jpeg",
+]
+
+[[package]]
 name = "scoped-tls"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -749,21 +764,6 @@ dependencies = [
  "wayland-protocols",
  "wayland-protocols-wlr",
  "xkbcommon-dl",
-]
-
-[[package]]
-name = "walker"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "memmap2",
- "nucleo-matcher",
- "resvg",
- "serde",
- "serde_json",
- "toml",
- "vkui",
- "zune-jpeg",
 ]
 
 [[package]]
