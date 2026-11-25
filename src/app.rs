@@ -1,6 +1,6 @@
 //! The launcher: Walker's behaviour (queries, providers and prefixes,
 //! activation and after-actions, the actions menu, dmenu, emergency mode)
-//! and its default theme's layout, drawn with vkui.
+//! and its default theme's layout, drawn with qui.
 
 use crate::cli::Args;
 use crate::config::{Action, After, Config, Layer};
@@ -15,8 +15,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::mpsc::Receiver;
 use std::time::Instant;
-use vkui::wl::{self, Blur, Cx, Keyboard, Spec};
-use vkui::{Align, Color, Edit, EditStyle, KeyEvent, Rect, Ui, id};
+use qui::window::{self, Blur, Cx, Keyboard, Spec};
+use qui::{Align, Color, Edit, EditStyle, KeyEvent, Rect, Ui, id};
 
 pub enum Msg {
     Elephant(elephant::Msg),
@@ -1675,8 +1675,8 @@ impl Walker {
         let mut spec = Spec {
             layer_shell: !self.cfg.as_window,
             layer: match s.layer {
-                Layer::Top => wl::Layer::Top,
-                Layer::Overlay => wl::Layer::Overlay,
+                Layer::Top => window::Layer::Top,
+                Layer::Overlay => window::Layer::Overlay,
             },
             anchor: [s.anchor_top, s.anchor_right, s.anchor_bottom, s.anchor_left],
             margin: [0; 4],
@@ -2464,7 +2464,7 @@ fn cancel(d: &mut Dmenu) {
     }
 }
 
-impl wl::App for Walker {
+impl window::App for Walker {
     fn start(&mut self, cx: &mut Cx) {
         if let Some(args) = self.initial.take() {
             self.command_line(args, Reply::none(), None, cx);
@@ -2541,7 +2541,7 @@ impl wl::App for Walker {
         }
     }
 
-    fn theme(&self) -> vkui::Theme {
-        vkui::Theme::DARK
+    fn theme(&self) -> qui::Theme {
+        qui::Theme::DARK
     }
 }

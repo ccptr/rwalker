@@ -3,33 +3,28 @@
 pkgname=rwalker
 pkgver=0.1.0.r7.gd0d5dd4
 pkgrel=1
-pkgdesc='A launcher for relephant (or elephant), on vkui (Vulkan + native Wayland)'
+pkgdesc='A launcher for relephant (or elephant), on qui (Vulkan, native Wayland or X11)'
 arch=('x86_64' 'aarch64')
 url='https://github.com/abenz1267/walker'
 license=('GPL-3.0-only')
-# libvulkan, libwayland-client and libxkbcommon are opened at run time (by
-# vkui), and fonts are found by running fc-match, so none of them are found
-# by makepkg's library scan: listed by hand. sh runs configured commands.
+# libvulkan, libwayland-client and libxkbcommon (and on X11, libxcb and
+# libxkbcommon-x11) are opened at run time (by qui), and fonts are found by
+# running fc-match, so none of them are found by makepkg's library scan:
+# listed by hand. sh runs configured commands.
 depends=('bash' 'fontconfig' 'gcc-libs' 'glibc' 'libxkbcommon' 'ttf-font'
          'vulkan-driver' 'vulkan-icd-loader' 'wayland')
 optdepends=('relephant: the data provider service (preferred)'
             'elephant: the Go data provider service, used if relephant is not installed'
             'glib2: gsettings, for the icon theme when GTK 4 settings.ini names none'
-            'noto-fonts-emoji: colour emoji')
+            'noto-fonts-emoji: colour emoji'
+            'libxcb: running on X11'
+            'libxkbcommon-x11: keyboard input on X11')
 makedepends=('cargo' 'git')
-# rwalker depends on vkui as `path = "../rlocalsend/crates/gui"`, and vkui
-# takes its version, edition and license from the rlocalsend workspace, so
-# the whole rlocalsend repository is checked out next to rwalker in $srcdir,
-# where that relative path resolves without patching Cargo.toml. It is pinned
-# to the commit rwalker's Cargo.lock was made against (rlocalsend's main);
-# bump it together with Cargo.lock. Both sources are the local checkouts,
-# taken as siblings of this repository, as there is no public remote.
+# The source is the local checkout; qui, a git dependency at the commit
+# pinned in Cargo.toml, is fetched by cargo in prepare().
 _root=${startdir%/packaging/arch}
-_rlocalsend_commit=ccc245f3da0790f6183e75c5a5766ffbfb3dd873
-source=("$pkgname::git+file://$_root"
-        "rlocalsend::git+file://${_root%/*}/rlocalsend#commit=$_rlocalsend_commit")
-sha256sums=('SKIP'
-            'SKIP')
+source=("$pkgname::git+file://$_root")
+sha256sums=('SKIP')
 
 # makepkg's flags apply except the optimisation level: the cargo profile's
 # opt-level "s" is what keeps the binary small.
@@ -62,9 +57,6 @@ build() {
     # rlocalsend's PKGBUILD). Fat LTO objects carry machine code too.
     CFLAGS+=' -ffat-lto-objects'
     CXXFLAGS+=' -ffat-lto-objects'
-    # vkui is outside rwalker's workspace, so its panic locations are
-    # absolute $srcdir paths; map them as makepkg's debug option does.
-    RUSTFLAGS+=" --remap-path-prefix=$srcdir=/usr/src/debug/$pkgname"
     cargo build --frozen --release
 }
 

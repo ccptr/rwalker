@@ -106,7 +106,7 @@ pub fn detect() -> Option<Service> {
 #[derive(Clone)]
 pub struct Post {
     pub tx: Sender<crate::app::Msg>,
-    pub waker: vkui::Waker,
+    pub waker: qui::Waker,
 }
 
 impl Post {

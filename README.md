@@ -4,22 +4,23 @@ A launcher for the relephant data provider (the Rust rewrite of
 [elephant](https://github.com/abenz1267/elephant)), or the Go elephant itself,
 written from scratch after [Walker](https://github.com/abenz1267/walker).
 It reads Walker's config file and follows its behaviour, but has its own command
-line, and draws with [vkui](../rlocalsend/crates/gui): Vulkan through `ash`,
-and vkui's own Wayland client for the layer-shell surface.
+line, and draws with [qui](https://github.com/ccptr/qui): Vulkan through `ash`,
+and qui's own Wayland client for the layer-shell surface (or X11).
 
 ```sh
 cargo build --release          # target/release/rwalker
 cargo test
 ```
 
-Building needs the [rlocalsend](../rlocalsend) checkout next to this one, for
-vkui. Arch Linux: `cd packaging/arch && makepkg -si` packages the committed
-HEAD, with rlocalsend from the sibling checkout at a pinned commit.
+Cargo fetches qui from its git repository, at the commit pinned in
+`Cargo.toml`. Arch Linux: `cd packaging/arch && makepkg -si` packages the
+committed HEAD.
 
 Runtime needs: a Wayland compositor with `wlr-layer-shell` (Hyprland, niri,
 sway, KDE; elsewhere it opens a normal window), a Vulkan driver, libwayland,
-libxkbcommon and fontconfig. `relephant` or the Go `elephant` must be in
-`PATH`. rwalker uses relephant (`relephant listproviders`,
+libxkbcommon and fontconfig. Without Wayland it runs on X11 (libxcb and
+libxkbcommon-x11), as a borderless window above the others. `relephant` or
+the Go `elephant` must be in `PATH`. rwalker uses relephant (`relephant listproviders`,
 `$XDG_RUNTIME_DIR/relephant/relephant.sock`) and falls back to elephant
 (`elephant listproviders`, `$XDG_RUNTIME_DIR/elephant/elephant.sock`) when
 relephant isn't installed. With both installed, the one whose socket exists
@@ -102,8 +103,8 @@ surfaces while hidden instead: no GPU memory then, but each open takes about
 * **Previews:** text, Pango markup (as plain text), images (PNG, JPEG, SVG),
   text files, folder listings, file details and command output. No PDF or video
   previews.
-* **Not supported:** dragging files out of the list, X11.
-* **Fonts:** vkui reads TrueType outlines and colour bitmap emoji (Noto Color
+* **Not supported:** dragging files out of the list.
+* **Fonts:** qui reads TrueType outlines and colour bitmap emoji (Noto Color
   Emoji). CFF-based fonts are skipped, so CJK text from Noto Sans CJK shows as
   boxes unless a TrueType CJK font is installed.
 * **Command line:** rwalker's own (see `rwalker --help`), not Walker's GLib

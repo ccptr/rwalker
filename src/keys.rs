@@ -4,7 +4,7 @@
 
 use crate::config::{Action, After, Config};
 use std::collections::HashMap;
-use vkui::{KeyEvent, Mods};
+use qui::{KeyEvent, Mods};
 
 pub const CLOSE: &str = "%CLOSE%";
 pub const SELECT_LEFT: &str = "%SELECT_LEFT%";
@@ -40,13 +40,13 @@ impl Bind {
                 "shift" => mods.shift = true,
                 "super" => mods.logo = true,
                 name => {
-                    let s = vkui::wl::keysym_from_name(name);
+                    let s = qui::window::keysym_from_name(name);
                     if s == 0 {
                         return Err(format!(
                             "Keybind Error: unable to create key from name: '{name}' in '{text}'."
                         ));
                     }
-                    sym = Some(vkui::wl::keysym_to_lower(s));
+                    sym = Some(qui::window::keysym_to_lower(s));
                 }
             }
         }
@@ -59,7 +59,7 @@ impl Bind {
         let sym = if key.keysym == KP_ENTER {
             RETURN
         } else {
-            vkui::wl::keysym_to_lower(key.keysym)
+            qui::window::keysym_to_lower(key.keysym)
         };
         Bind {
             sym,
@@ -374,7 +374,7 @@ mod tests {
     // Needs libxkbcommon for key names.
     #[test]
     fn binds_match() {
-        if vkui::wl::keysym_from_name("Return") == 0 {
+        if qui::window::keysym_from_name("Return") == 0 {
             return;
         }
         let cfg = Config::defaults();
@@ -448,7 +448,7 @@ mod tests {
         );
         // Shift+D arrives as keysym 'D' with shift: matches "ctrl shift d".
         let ev = KeyEvent {
-            key: vkui::Key::Char('D'),
+            key: qui::Key::Char('D'),
             text: None,
             keysym: 'D' as u32,
             base: Some('d'),

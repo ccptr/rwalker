@@ -1,10 +1,10 @@
-//! rwalker: a launcher for the relephant (or elephant) data provider, on vkui.
+//! rwalker: a launcher for the relephant (or elephant) data provider, on qui.
 //!
 //! `rwalker --service` runs the resident service; `rwalker` then asks it to
 //! open or close the launcher (or to run a dmenu choice) over its socket.
 //! Without a service, `rwalker` runs on its own and exits when closed.
 
-/// `println!` stamped with the monotonic clock in ms (as vkui's
+/// `println!` stamped with the monotonic clock in ms (as qui's
 /// VKUI_STATS lines are), for `debug = true`.
 macro_rules! debug {
     ($($t:tt)*) => {
@@ -67,7 +67,7 @@ fn main() {
 
 fn run(service: bool, args: Option<cli::Args>) -> ! {
     let (tx, rx) = channel();
-    let result = vkui::run(move |waker| {
+    let result = qui::run(move |waker| {
         let post = elephant::Post { tx, waker };
         if service {
             match ipc::listen() {

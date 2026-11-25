@@ -33,7 +33,7 @@ pub fn key(source: &Source, px: u32) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     source.hash(&mut h);
     px.hash(&mut h);
-    // Never the high bit: vkui uses it for colour glyphs.
+    // Never the high bit: qui uses it for colour glyphs.
     h.finish() & !(1 << 63)
 }
 
@@ -92,7 +92,7 @@ pub fn decode_file(path: &Path, px: u32) -> Option<Decoded> {
         {
             decode_svg(&data, px)?
         } else if data.starts_with(b"\x89PNG") {
-            let (w, h, rgba) = vkui::image::decode_png(&data)?;
+            let (w, h, rgba) = qui::image::decode_png(&data)?;
             Decoded { w, h, rgba }
         } else if data.starts_with(&[0xff, 0xd8]) {
             decode_jpeg(&data)?
@@ -114,7 +114,7 @@ fn fit(d: Decoded, px: u32) -> Decoded {
     Decoded {
         w,
         h,
-        rgba: vkui::image::resize(&d.rgba, d.w, d.h, w, h),
+        rgba: qui::image::resize(&d.rgba, d.w, d.h, w, h),
     }
 }
 

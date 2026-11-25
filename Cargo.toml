@@ -3,14 +3,14 @@ name = "rwalker"
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-only"
-description = "A launcher for relephant (or elephant), on vkui (Vulkan + native Wayland)"
+description = "A launcher for relephant (or elephant), on qui (Vulkan, native Wayland or X11)"
 
 [[bin]]
 name = "rwalker"
 path = "src/main.rs"
 
 [dependencies]
-vkui = { path = "../rlocalsend/crates/gui", features = ["png"] }
+qui = { git = "https://github.com/ccptr/qui.git", rev = "6ebc3063ea389459c828d5a0b127a0e36a75b5fb", features = ["png"] }
 serde = { version = "1", features = ["derive"] }
 toml = "0.9"
 nucleo-matcher = "0.3"
