@@ -251,7 +251,7 @@ impl Elephant {
         });
         let this = self.clone();
         std::thread::spawn(move || {
-            let e = this.listen_subscription(menu, |v| Msg::Menu(v));
+            let e = this.listen_subscription(menu, Msg::Menu);
             this.lost(generation, e);
         });
         if let Some(bt) = bluetooth {

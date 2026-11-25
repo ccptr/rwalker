@@ -814,7 +814,7 @@ impl Walker {
             for r in &mut self.rows {
                 r.fuzzy = 0;
             }
-            self.rows.sort_by(|a, b| b.item.score.cmp(&a.item.score));
+            self.rows.sort_by_key(|r| std::cmp::Reverse(r.item.score));
         } else {
             let mut matcher = Matcher::new(MatchConfig::DEFAULT.match_paths());
             let pattern = Pattern::parse(&query, CaseMatching::Ignore, Normalization::Smart);
@@ -2125,8 +2125,7 @@ impl Walker {
         let off = r.y - y0;
         let cell_w = r.w / cols as f32;
         let mut clicked = None;
-        for row in 0..tops.len() {
-            let top = tops[row];
+        for (row, &top) in tops.iter().enumerate() {
             let h = self.row_height(row * cols);
             if top + h < off || top > off + r.h {
                 continue;
